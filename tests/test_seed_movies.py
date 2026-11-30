@@ -8,6 +8,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
 
 import seed_movies  # noqa: E402
+from catalog_store import CatalogStore  # noqa: E402
+from tests.pg_support import PostgresTestCase  # noqa: E402
 
 
 def binding(qid, title, imdb='tt0133093', article='The_Matrix', year='1999', dirs='Lana Wachowski'):
@@ -43,6 +45,30 @@ class SeedMoviesTests(unittest.TestCase):
 
     def test_failed_requests_yield_nothing(self):
         self.assertEqual(seed_movies.year_items(1999, lambda url, data=None: {}, 5), [])
+
+
+class MovieGenreTests(PostgresTestCase):
+    def test_genre_labels_match_the_app_display_form(self):
+        self.assertEqual(seed_movies.genre_label('science fiction film'), 'Science Fiction')
+        self.assertEqual(seed_movies.genre_label('drama'), 'Drama')
+        self.assertEqual(seed_movies.genre_label(' '), '')
+
+    def test_year_genres_parse_and_skip_bad_rows(self):
+        rows = [{'f': {'value': 'http://www.wikidata.org/entity/Q83495'}, 'genres': {'value': 'action film|science fiction film|action film'}},
+                {'f': {'value': 'http://www.wikidata.org/entity/bad'}, 'genres': {'value': 'drama film'}}]
+        self.assertEqual(seed_movies.year_genres(1999, lambda url, data=None: {'results': {'bindings': rows}}, 5),
+                         {'Q83495': ['Action', 'Science Fiction']})
+
+    def test_merge_adds_genres_to_saved_movies_only(self):
+        store = CatalogStore(self.database)
+        saved = seed_movies.item({'qid': 'Q83495', 'title': 'The Matrix', 'imdb': 'tt0133093', 'year': '1999',
+                                  'creator': 'Lana Wachowski'}, 'https://upload.wikimedia.org/x/Matrix.jpg')
+        store.save('movie', None, {'items': [saved]})
+        merged = seed_movies.merge_genres(store, {'Q83495': ['Action'], 'Q999': ['Drama']})
+        self.assertEqual(merged, 1)
+        rows = store.browse('movie')['items']
+        self.assertEqual([(r['externalId'], r['genres'], r['image']) for r in rows],
+                         [('Q83495', ['Action'], 'https://upload.wikimedia.org/x/Matrix.jpg')])
 
 
 if __name__ == '__main__':

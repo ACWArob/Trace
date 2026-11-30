@@ -94,6 +94,49 @@ def year_items(year, fetch, min_links):
     return items
 
 
+def genre_query(year, min_links):
+    return f"""SELECT ?f (GROUP_CONCAT(DISTINCT ?gLabel; separator="|") AS ?genres) WHERE {{
+      ?f wdt:P31 wd:Q11424 ; wdt:P577 ?d ; wdt:P345 ?imdb ; wikibase:sitelinks ?links ; wdt:P136 ?g .
+      FILTER(YEAR(?d) = {int(year)}) FILTER(?links >= {int(min_links)})
+      ?g rdfs:label ?gLabel . FILTER(LANG(?gLabel) = "en")
+    }} GROUP BY ?f"""
+
+
+def genre_label(value):
+    """Wikidata genre label -> the app's display form ("science fiction film" -> "Science Fiction")."""
+    value = value.strip().removesuffix(' television series').removesuffix(' film').strip()
+    return value.title() if value and len(value) <= 40 else ''
+
+
+def year_genres(year, fetch, min_links):
+    """{qid: [genre, ...]} for one release year."""
+    data = fetch('https://query.wikidata.org/sparql', urlencode({'query': genre_query(year, min_links)}).encode())
+    found = {}
+    for row in data.get('results', {}).get('bindings', []) if isinstance(data, dict) else []:
+        qid = row.get('f', {}).get('value', '').rsplit('/', 1)[-1]
+        genres = list(dict.fromkeys(filter(None, map(genre_label, row.get('genres', {}).get('value', '').split('|')))))[:8]
+        if re.fullmatch(r'Q[1-9]\d*', qid) and genres:
+            found[qid] = genres
+    return found
+
+
+def merge_genres(store, genres):
+    """Add genres to movies already in the catalog; never creates a record."""
+    keys = {f'movie:{WIKIDATA_SOURCE}:{qid}': qid for qid in genres}
+    items, ordered = [], list(keys)
+    with store.connect() as db:
+        for start in range(0, len(ordered), 100):
+            chunk = ordered[start:start + 100]
+            for key, payload in db.execute(
+                    f"SELECT item_key,payload FROM catalog WHERE item_key IN ({','.join('?' * len(chunk))})", chunk).fetchall():
+                item = json.loads(payload) if isinstance(payload, str) else dict(payload)
+                item['genres'] = genres[keys[key]]
+                items.append(item)
+    for start in range(0, len(items), 250):
+        store.save('movie', None, {'items': items[start:start + 250]}, metadata_only=True)
+    return len(items)
+
+
 def http_fetch(context):
     def fetch(url, data=None):
         headers = {**UA, 'Accept': 'application/sparql-results+json' if data else 'application/json'}
@@ -119,12 +162,21 @@ def main():
     parser.add_argument('--to', dest='last', type=int, default=2026)
     parser.add_argument('--min-links', type=int, default=5)
     parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--genres', action='store_true', help='only add Wikidata genres to movies already saved')
     args = parser.parse_args()
     import server
     from catalog_store import CatalogStore
     store = None if args.dry_run else CatalogStore(server.get_database())
     fetch = http_fetch(server.create_tls_context())
     total = 0
+    if args.genres:
+        for year in range(args.last, args.first - 1, -1):
+            genres = year_genres(year, fetch, args.min_links)
+            saved = merge_genres(store, genres) if store else len(genres)
+            total += saved
+            print(f'{year}: genres for {saved} (total {total})', flush=True)
+        print(json.dumps({'withGenres': total}), flush=True)
+        return
     with ThreadPoolExecutor(max_workers=1) as pool:  # Wikimedia rate-limits bursts.
         jobs = {year: pool.submit(year_items, year, fetch, args.min_links) for year in range(args.last, args.first - 1, -1)}
         for year, job in jobs.items():
