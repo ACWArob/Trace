@@ -1,4 +1,5 @@
 from pathlib import Path
+from contextlib import contextmanager
 from copy import deepcopy
 import json
 import unittest
@@ -13,6 +14,47 @@ class CatalogTests(PostgresTestCase):
         super().setUp()
         self.store=CatalogStore(self.database)
         self.item={'type':'movie','title':'Arrival','creator':'Denis Villeneuve','year':'2016','genres':['Drama','Science Fiction'],'source':'Wikidata','externalId':'Q1','notes':'PRIVATE','rating':5,'date':'2026-11-03','publicScores':[]}
+
+    def test_default_browse_prioritizes_images_and_unicode_alphanumeric_titles(self):
+        cover = 'https://example.org/cover.jpg'
+        titles = [('Aardvark', ''), ('!Archive', cover), ('東京物語', cover),
+                  ('العربية', cover), ('7 Days', cover), ('!Untitled', '')]
+        self.store.save('movie', None, {'items': [
+            {**self.item, 'title': title, 'image': image, 'externalId': str(i)}
+            for i, (title, image) in enumerate(titles)
+        ]})
+        items = [row['title'] for row in self.store.browse('movie')['items']]
+        self.assertCountEqual(items[:3], ['東京物語', 'العربية', '7 Days'])
+        self.assertEqual(items[3:], ['!Archive', 'Aardvark', '!Untitled'])
+
+    def test_unsearched_facets_and_counts_expire_together_after_external_writes(self):
+        self.store.save('movie', None, {'items': [self.item, {
+            **self.item, 'title': 'Hidden', 'externalId': 'Q2', 'genres': ['Comedy'],
+        }]})
+        with patch('catalog_store.time.monotonic', return_value=1000):
+            self.store.browse('movie')
+            with self.store.connect() as db:
+                db.execute("""UPDATE catalog SET payload = payload ||
+                    '{"catalogExcludedReason":"incorrect type"}'::jsonb WHERE title='Hidden'""")
+                db.execute("""UPDATE catalog SET genres='["Mystery"]'::jsonb WHERE title='Arrival'""")
+            cached = self.store.browse('movie', genre='Mystery')
+            self.assertEqual(cached['counts'], {'movie': 2})
+            self.assertEqual(cached['genres'], ['Comedy', 'Drama', 'Science Fiction'])
+            self.assertEqual(cached['total'], 1)
+            self.assertEqual(self.store.browse('movie', query='arrival')['genres'], ['Mystery'])
+
+        with patch('catalog_store.time.monotonic', return_value=1601):
+            fresh = self.store.browse('movie')
+            self.assertEqual(fresh['counts'], {'movie': 1})
+            self.assertEqual(fresh['genres'], ['Mystery'])
+
+    def test_save_invalidates_browse_counts_and_facets(self):
+        self.store.browse('movie')
+        self.store.save('movie', None, {'items': [self.item]})
+        fresh = self.store.browse('movie')
+        self.assertEqual(fresh['counts'], {'movie': 1})
+        self.assertEqual(fresh['total'], 1)
+        self.assertEqual(fresh['genres'], ['Drama', 'Science Fiction'])
 
     def test_cache_is_persistent_attributed_and_excludes_personal_fields(self):
         self.store.save('movie','Arrival',{'items':[self.item],'provider':'Wikidata'})
@@ -209,7 +251,8 @@ class CatalogRankParityTests(PostgresTestCase):
              ('Ozu','Tokyo'),('It','Stephen King'),('Italy','Stephen King Italy'),('A','B'),('B','A')]
     QUERIES=['amelie','Amélie','blue','blue velvet','velvet blue','joni mitchell','mitchell joni','mitchell','creme brulee',
              'zoe saldana','nandu pajaro','pajaro','ozu','tokyo story','小津安二郎','東京物語','hotel nord','nord hotel','it','a','b',
-             'stephen king','king stephen','oyster','aeon','room blue','the blue','e','é','zzz']
+             'stephen king','king stephen','oyster','aeon','room blue','the blue','e','é','zzz',
+             r'Crème%_\brûlée / Zoë', 'Velvet... Blue']
 
     def setUp(self):
         super().setUp()
@@ -235,5 +278,40 @@ class CatalogRankParityTests(PostgresTestCase):
 
     def test_punctuation_only_query_falls_back_to_literal_search(self):
         self.assertEqual([row['title'] for row in self.store.browse('movie',query='!')['items']],['!!!'])
+
+    def test_rank_precedes_image_and_title_tie_breakers(self):
+        self.store.save('movie', None, {'items': [
+            {'type': 'movie', 'title': title, 'source': 'Wikidata', 'externalId': str(i), 'image': image}
+            for i, (title, image) in enumerate([
+                ('Dune', ''), ('Dune Alpha', ''), ('Dune Beta', 'https://example.org/cover.jpg'),
+                ('!Dune Gamma', 'https://example.org/cover.jpg'),
+                ('!A Dune Delta', 'https://example.org/cover.jpg'),
+            ])
+        ]})
+        items = [row['title'] for row in self.store.browse('movie', query='dune')['items']]
+        self.assertEqual(items, ['Dune', 'Dune Beta', '!Dune Gamma', 'Dune Alpha', '!A Dune Delta'])
+
+    def test_search_page_uses_a_like_prefilter_for_each_word(self):
+        plans = []
+        connect = self.store.connect
+
+        @contextmanager
+        def explain_search():
+            with connect() as db:
+                execute = db.execute
+
+                def capture(sql, args=()):
+                    if sql.startswith('SELECT payload FROM catalog WHERE'):
+                        plans.extend(row[0] for row in execute('EXPLAIN ' + sql, args))
+                    return execute(sql, args)
+
+                with patch.object(db, 'execute', side_effect=capture):
+                    yield db
+
+        with patch.object(self.store, 'connect', explain_search):
+            self.assertEqual(self.store.browse(query='creme brulee')['total'], 3)
+        plan = '\n'.join(plans)
+        self.assertIn("~~ '%creme%'", plan)
+        self.assertIn("~~ '%brulee%'", plan)
 
 if __name__=='__main__':unittest.main()

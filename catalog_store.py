@@ -9,6 +9,8 @@ from music_catalog import ALBUM_GENRES, clean_album_genres
 
 KINDS = {'movie', 'tv', 'anime', 'book', 'album'}
 VISIBLE_CATALOG = "coalesce(catalog.payload->>'catalogExcludedReason','')=''"
+SEARCH_TEXT_SQL = "(title_norm || ' ' || creator_norm)"
+BROWSE_CACHE_TTL = 600
 # Postgres text and jsonb reject NUL, and jsonb rejects lone surrogate escapes.
 _UNSAFE_TEXT = re.compile('[\x00\ud800-\udfff]')
 
@@ -57,6 +59,10 @@ def catalog_search_rank(title, creator, query):
     return None
 
 
+def substring_pattern(text):
+    return '%' + text.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+
+
 def query_cache_ttl(result):
     statuses = result.get('providerStatus') or {}
     unavailable = (isinstance(statuses, dict) and 'unavailable' in statuses.values()) or statuses == 'unavailable'
@@ -70,8 +76,7 @@ def rank_sql(search):
     catalog_search_rank remains the oracle that tests compare this against.
     """
     words = search.split()
-    combined = "(title_norm || ' ' || creator_norm)"
-    every_word = ' AND '.join(f'position(? in {combined}) > 0' for _ in words)
+    every_word = ' AND '.join(f'position(? in {SEARCH_TEXT_SQL}) > 0' for _ in words)
     expression = ("CASE WHEN title_norm = ? THEN 0"
                   " WHEN ? IN (title_norm || ' ' || creator_norm, creator_norm || ' ' || title_norm) THEN 1"
                   " WHEN creator_norm = ? THEN 2"
@@ -84,6 +89,7 @@ class CatalogStore:
 
     def __init__(self, database=None):
         self.database = database if database is not None else Database.from_env()
+        self._browse_cache = {}
 
     def connect(self):
         return self.database.connect()
@@ -184,7 +190,18 @@ class CatalogStore:
                 db.execute('''INSERT INTO catalog_queries VALUES(?,?,?,?) ON CONFLICT(kind,query)
                     DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at''',
                            (kind, query.casefold().strip(), json.dumps(payload), now))
+        if writes:
+            # Replace the cache so in-flight reads cannot refill it with pre-save data.
+            self._browse_cache = {}
         return payload
+
+    def _browse_summary(self, cache, key, db, sql, args=()):
+        cached = cache.get(key)
+        if cached and time.monotonic() < cached[0]:
+            return cached[1]
+        rows = db.execute(sql, args).fetchall()
+        cache[key] = (time.monotonic() + BROWSE_CACHE_TTL, rows)
+        return rows
 
     def browse(self, kind='all', query='', genre='', page=0):
         if kind not in KINDS | {'all'}:
@@ -195,11 +212,19 @@ class CatalogStore:
         isbn = normalize_isbn(query) if kind in ('book', 'all') else ''
         search = '' if isbn else catalog_search_text(query)
         order = 'lower(title),item_key'
+        if query or not genre:
+            order = (
+                "(coalesce(btrim(payload->>'image'), '') <> '') DESC,"
+                "(title COLLATE pg_catalog.\"und-x-icu\" ~ '^[[:alnum:]]') DESC," + order
+            )
         order_args = []
         if isbn:
             clauses.append("payload->>'isbn'=?")
             args.append(isbn)
         elif search:
+            words = search.split()
+            clauses.extend(f"{SEARCH_TEXT_SQL} LIKE ? ESCAPE '\\'" for _ in words)
+            args.extend(substring_pattern(word) for word in words)
             rank, rank_args = rank_sql(search)
             clauses.append(f'({rank}) IS NOT NULL')
             args.extend(rank_args)
@@ -207,7 +232,7 @@ class CatalogStore:
             order_args.extend(rank_args)
         elif query:
             # Preserve literal searches for titles containing only punctuation.
-            term = '%' + query.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+            term = substring_pattern(query)
             clauses.append("(title ILIKE ? ESCAPE '\\' OR creator ILIKE ? ESCAPE '\\')"); args.extend([term, term])
         # Keep alternatives visible while a genre is selected, within this catalog/search.
         facet_where = ' WHERE ' + ' AND '.join(clauses) if clauses else ''
@@ -216,12 +241,19 @@ class CatalogStore:
             clauses.append('EXISTS (SELECT 1 FROM jsonb_array_elements_text(catalog.genres) AS g(value) WHERE lower(g.value)=lower(?))'); args.append(genre)
         where = ' WHERE ' + ' AND '.join(clauses) if clauses else ''
         page = max(0, min(10000, int(page)))
+        cache = self._browse_cache
+        facet_sql = ('SELECT value FROM (SELECT DISTINCT g.value AS value FROM catalog, '
+                     'jsonb_array_elements_text(catalog.genres) AS g(value)' + facet_where
+                     + ') AS facets ORDER BY lower(value),value LIMIT 200')
         with self.connect() as db:
             count = db.execute('SELECT count(*) FROM catalog' + where, args).fetchone()[0]
             rows = db.execute('SELECT payload FROM catalog' + where + ' ORDER BY ' + order + ' LIMIT 40 OFFSET ?',
                               args + order_args + [page * 40]).fetchall()
-            genres = [r[0] for r in db.execute('SELECT value FROM (SELECT DISTINCT g.value AS value FROM catalog, jsonb_array_elements_text(catalog.genres) AS g(value)' + facet_where + ') AS facets ORDER BY lower(value),value LIMIT 200', facet_args)]
-            totals = {r[0]: r[1] for r in db.execute('SELECT kind,count(*) FROM catalog WHERE ' + VISIBLE_CATALOG + ' GROUP BY kind')}
+            facet_rows = (db.execute(facet_sql, facet_args).fetchall() if query else
+                          self._browse_summary(cache, ('genres', kind), db, facet_sql, facet_args))
+            genres = [row[0] for row in facet_rows]
+            totals = dict(self._browse_summary(cache, ('counts',), db,
+                          'SELECT kind,count(*) FROM catalog WHERE ' + VISIBLE_CATALOG + ' GROUP BY kind'))
         items = [json.loads(row[0]) for row in rows]
         for item in items:
             item['genres'] = catalog_genres(item['type'], item.get('genres') or [])
