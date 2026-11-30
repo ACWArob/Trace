@@ -559,3 +559,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .starter-collection-action{display:flex;justify-content:flex-end;margin:16px 0 22px}
 .shelf-invitation[hidden]{display:none}
 @media(max-width:760px){.tv-room-navigation{margin:12px 0 16px}}
+
+.empty-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}.recovery-actions{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 16px}
+@media(max-width:760px){.circle-account>.text-button,.review-paper>footer button,.review-elsewhere a,.person-result>.button{min-height:40px;display:inline-flex;align-items:center}}

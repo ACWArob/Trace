@@ -713,6 +713,9 @@ class Handler(SimpleHTTPRequestHandler):
             get = lambda key, default='': params.get(key, [default])[0]
             if parsed.path == '/api/auth/session':
                 return self.send_json(session)
+            if viewer is None and signup_mode() != 'open':
+                # Invite-only servers keep people, profiles and reviews among members.
+                raise SocialError('Sign in to see your circle.', 401)
             if parsed.path == '/api/social/feed':
                 return self.send_json(store.feed(viewer, get('scope', 'everyone'), get('username'), int(get('page', '0'))))
             if parsed.path == '/api/social/people':

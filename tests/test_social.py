@@ -109,6 +109,17 @@ class SocialHTTPTests(PostgresTestCase):
         self.assertIsNone(store.community_rating({**item,'creator':'Other'}))
         self.assertIsNone(store.community_rating({**item,'type':'album'}))
 
+    def test_invite_only_servers_keep_people_and_reviews_among_members(self):
+        from unittest.mock import patch
+        alice=self.signup('alice')
+        with patch.dict('os.environ',{'TRACE_SIGNUP_MODE':'invite'}):
+            for path in ['/api/social/feed','/api/social/people?q=al','/api/social/profile?username=alice','/api/social/reviews/'+'a'*32]:
+                status,data,_=self.request(path)
+                self.assertEqual((status,data['error']),(401,'Sign in to see your circle.'),path)
+            self.assertIsNone(self.request('/api/auth/session')[1]['user'])
+            self.assertEqual(self.request('/api/social/people?q=al',account=alice)[0],200)
+            self.assertEqual(self.request('/api/social/feed',account=alice)[0],200)
+
     def test_invalid_reviews_are_rejected_without_creating_posts(self):
         alice=self.signup('alice')
         for payload in [{'item':{'type':[],'title':'A Film'},'text':'test'},{'item':{'type':{},'title':'A Film'},'text':'test'},{'item':{'type':'movie','title':'A Film'},'rating':float('nan')}, {'item':{'type':'bogus','title':'A Film'},'text':'test'}, {'item':{'type':'movie','title':'A Film'},'rating':4.3}]:
