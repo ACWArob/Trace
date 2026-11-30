@@ -4,13 +4,22 @@ The cloud HTTPS server must be reachable before preparing a connected phone buil
 
 ## Build both platforms against one server
 
-From the repository root, with the existing local npm dependencies installed:
+Use the stable HTTPS origin assigned to the Vercel production deployment. Confirm that Vercel shows the intended Git revision, then run this one-time readiness check from the repository root:
 
 ```sh
-TRACE_NATIVE_API_ORIGIN=https://your-actual-trace-domain.example node scripts/prepare-release.mjs
+trace_release_origin=https://your-actual-trace-domain.example
+curl --fail --silent --show-error --max-time 15 "$trace_release_origin/api/health?deep=1"
 ```
 
-Replace the example with the deployed origin. The command requires a successful `/api/health`, rejects missing/local/HTTP/development origins, builds the public bundle once, runs the locally installed Capacitor CLI, and checks that Android and iOS received the same connected configuration. It does not sign or upload a build. Keep provider keys on the server.
+Replace the example with the deployed origin. Proceed when the response reports both `status` and `database` as `ok`. This check opens a Postgres connection. Use plain `/api/health` for repeat uptime probes so they can run without waking the database.
+
+With local npm dependencies installed, prepare both projects from the same shell:
+
+```sh
+TRACE_NATIVE_API_ORIGIN="$trace_release_origin" node scripts/prepare-release.mjs
+```
+
+The command requires a successful shallow `/api/health` check, rejects missing/local/HTTP/development origins, builds the public bundle once, runs the locally installed Capacitor CLI, and checks that Android and iOS received the same connected configuration. Sign and distribute the builds separately. Keep provider keys on the server.
 
 Use this command for a release candidate. `npm run native:sync` is the development command and rebuilds with its current environment. If the existing bundle is connected, omitting the origin now stops before overwriting it. Returning to an offline development bundle requires the explicit `TRACE_NATIVE_ALLOW_OFFLINE=1` environment switch; release builds reject that switch. Re-run release preparation after every interface change before creating a distributable archive. See [Capacitor sync](https://capacitorjs.com/docs/getting-started).
 
