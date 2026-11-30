@@ -24,7 +24,7 @@ from durable_budget import DurableBudget
 from catalog_store import CatalogStore, query_cache_ttl, catalog_search_text
 from book_catalog import search_books, normalize_isbn, openlibrary_scores, google_books_scores, CATALOG_VERSION as BOOK_CATALOG_VERSION
 from music_catalog import search_albums, album_details, match_album, ALBUM_GENRES, CATALOG_VERSION as MUSIC_CATALOG_VERSION
-from screen_catalog import search_wikidata, tvmaze_item, CATALOG_VERSION as SCREEN_CATALOG_VERSION
+from screen_catalog import search_wikidata, tvmaze_item, kitsu_item, CATALOG_VERSION as SCREEN_CATALOG_VERSION
 from movie_catalog import is_movie_metadata, is_non_work_description, WIKIDATA_SOURCE
 from social import SocialStore, SocialError
 from library_store import LibraryStore
@@ -385,13 +385,7 @@ def search(kind, query, *, persist=True, genre=''):
     elif kind == 'anime':
         data = fetch('https://kitsu.io/api/edge/anime?' + urlencode({'filter[text]': query, 'page[limit]': 16, 'include': 'categories'}), 'kitsu')
         category_names = {r['id']: r.get('attributes', {}).get('title', '') for r in data.get('included', []) if r.get('type') == 'categories'}
-        for row in data.get('data', []):
-            attr = row.get('attributes', {})
-            items.append({'title': attr.get('titles', {}).get('en') or attr.get('canonicalTitle', ''),
-                          'creator': '', 'year': (attr.get('startDate') or '')[:4], 'type': 'movie' if attr.get('subtype') == 'movie' else kind,
-                          'image': (attr.get('posterImage') or {}).get('medium', ''),
-                          'source': provider, 'sourceUrl': 'https://kitsu.app/anime/' + str(row['id']),
-                          'externalId': str(row['id']), 'publicScores': [{'source':'Kitsu','value':float(attr['averageRating']),'max':100,'count':None,'url':'https://kitsu.app/anime/'+str(row['id'])}] if attr.get('averageRating') else [], 'genres': [category_names.get(r['id'], '') for r in row.get('relationships', {}).get('categories', {}).get('data', []) if category_names.get(r['id'])][:8], 'description': attr.get('synopsis') or ''})
+        items.extend(kitsu_item(row, category_names) for row in data.get('data', []))
     elif kind == 'book':
         items = search_books(query, fetch)
     unique = list({(r['type'], r['externalId']): r for r in items}.values())

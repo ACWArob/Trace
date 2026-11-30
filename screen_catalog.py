@@ -52,6 +52,21 @@ def tvmaze_item(row):
             if type(average) in (int, float) and 0 <= average <= 10 else []}
 
 
+def kitsu_item(row, category_names):
+    """A Kitsu anime row as a catalog item; Kitsu films are movies, everything else anime."""
+    attr = row.get('attributes', {})
+    url = 'https://kitsu.app/anime/' + str(row['id'])
+    return {'title': attr.get('titles', {}).get('en') or attr.get('canonicalTitle', ''),
+            'creator': '', 'year': (attr.get('startDate') or '')[:4], 'type': 'movie' if attr.get('subtype') == 'movie' else 'anime',
+            'image': (attr.get('posterImage') or {}).get('medium', ''),
+            'source': 'Kitsu', 'sourceUrl': url, 'externalId': str(row['id']),
+            'publicScores': [{'source': 'Kitsu', 'value': float(attr['averageRating']), 'max': 100, 'count': None, 'url': url}]
+            if attr.get('averageRating') else [],
+            'genres': [category_names.get(r['id'], '') for r in row.get('relationships', {}).get('categories', {}).get('data', [])
+                       if category_names.get(r['id'])][:8],
+            'description': attr.get('synopsis') or ''}
+
+
 def tvmaze_index(page, fetch):
     if type(page) is not int or not 0 <= page <= 10000:
         raise ValueError('Choose a TVmaze index page from 0 to 10000.')
