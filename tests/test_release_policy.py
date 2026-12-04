@@ -91,22 +91,6 @@ class ReleasePolicyTests(PostgresTestCase):
             keys = [row[0] for row in db.execute('SELECT key FROM auth_budget')]
         self.assertEqual(keys, [budget.digest('auth:203.0.113.7')])
 
-    def test_vercel_mode_keys_on_the_vercel_forwarded_address(self):
-        with patch.dict('os.environ', {'TRACE_TRUST_PROXY':'vercel', 'VERCEL':'1'}):
-            self.assertEqual(client_ip('', {'X-Vercel-Forwarded-For':'203.0.113.9', 'X-Real-IP':'198.51.100.1'}), '203.0.113.9')
-            self.assertEqual(client_ip('10.0.0.1', {'X-Vercel-Forwarded-For':'203.0.113.9, 10.1.1.1'}), '203.0.113.9')
-            self.assertEqual(client_ip('10.0.0.1', {'X-Real-IP':'198.51.100.1'}), '10.0.0.1')
-            self.assertEqual(client_ip('10.0.0.1', {'X-Vercel-Forwarded-For':'not-an-ip'}), '10.0.0.1')
-            self.assertEqual(client_ip('', {'X-Vercel-Forwarded-For':'2001:db8:1:2::b'}), '2001:db8:1:2::/64')
-            self.assertEqual(client_ip('', {'X-Vercel-Forwarded-For':'::ffff:192.0.2.5'}), '192.0.2.5')
-            self.assertEqual(client_ip('127.0.0.1', {'X-Trace-Client-IP':'203.0.113.4'}), '127.0.0.1')
-        with patch.dict('os.environ', {'TRACE_TRUST_PROXY':'vercel', 'TRACE_ENV':'development'}):
-            self.assertEqual(client_ip('127.0.0.1', {'X-Vercel-Forwarded-For':'203.0.113.9'}), '127.0.0.1')
-        # Off Vercel the header is client-controlled and must be ignored.
-        with patch.dict('os.environ', {'TRACE_TRUST_PROXY':'vercel'}):
-            os.environ.pop('VERCEL', None)
-            self.assertEqual(client_ip('10.0.0.1', {'X-Vercel-Forwarded-For':'203.0.113.9'}), '10.0.0.1')
-
     def test_vercel_auth_budget_ignores_a_spoofed_real_ip(self):
         def login(real_ip):
             return request('/api/auth/login', 'POST', {}, {'HTTP_HOST':'trace.example', 'HTTP_ORIGIN':'https://trace.example',
@@ -152,6 +136,17 @@ class ReleasePolicyTests(PostgresTestCase):
         with patch.dict('os.environ',{'TRACE_LIBRARY_BYTES':'0'}):
             with self.assertRaises(ValueError):library_byte_limit()
 
+    def test_invite_cli_writes_owner_only_without_overwriting(self):
+        output=self.directory/'invite.txt'
+        write_invite(self.social,output)
+        self.assertEqual(output.stat().st_mode & 0o777,0o600)
+        with self.assertRaises(FileExistsError):write_invite(self.social,output)
+        account,_=self.social.register({'username':'invited','password':'synthetic-password','inviteCode':output.read_text().strip()},invite_required=True)
+        self.assertEqual(account['user']['username'],'invited')
+
+
+@patch.dict(os.environ, {'TRACE_ENV': 'production', 'TRACE_TRUST_PROXY': '1'})
+class ClientIPTests(unittest.TestCase):
     def test_ipv6_rate_limit_keys_group_addresses_by_subnet(self):
         self.assertEqual(client_ip('2001:db8:1:2::a', {}), '2001:db8:1:2::/64')
         self.assertEqual(client_ip('2001:db8:1:2::b', {}), '2001:db8:1:2::/64')
@@ -165,13 +160,27 @@ class ReleasePolicyTests(PostgresTestCase):
         self.assertEqual(client_ip('127.0.0.1', {'X-Trace-Client-IP': '::ffff:192.0.2.5'}),
                          '192.0.2.5')
 
-    def test_invite_cli_writes_owner_only_without_overwriting(self):
-        output=self.directory/'invite.txt'
-        write_invite(self.social,output)
-        self.assertEqual(output.stat().st_mode & 0o777,0o600)
-        with self.assertRaises(FileExistsError):write_invite(self.social,output)
-        account,_=self.social.register({'username':'invited','password':'synthetic-password','inviteCode':output.read_text().strip()},invite_required=True)
-        self.assertEqual(account['user']['username'],'invited')
+    def test_ipv6_forwarding_requires_a_production_loopback_proxy(self):
+        headers = {'X-Trace-Client-IP': '2001:db8:1:2::b'}
+        self.assertEqual(client_ip('2001:db8:1:3::a', headers), '2001:db8:1:3::/64')
+        with patch.dict(os.environ, {'TRACE_ENV': 'development'}):
+            self.assertEqual(client_ip('::1', headers), '::/64')
+
+    def test_vercel_mode_keys_on_the_vercel_forwarded_address(self):
+        with patch.dict('os.environ', {'TRACE_TRUST_PROXY':'vercel', 'VERCEL':'1'}):
+            self.assertEqual(client_ip('', {'X-Vercel-Forwarded-For':'203.0.113.9', 'X-Real-IP':'198.51.100.1'}), '203.0.113.9')
+            self.assertEqual(client_ip('10.0.0.1', {'X-Vercel-Forwarded-For':'203.0.113.9, 10.1.1.1'}), '203.0.113.9')
+            self.assertEqual(client_ip('10.0.0.1', {'X-Real-IP':'198.51.100.1'}), '10.0.0.1')
+            self.assertEqual(client_ip('10.0.0.1', {'X-Vercel-Forwarded-For':'not-an-ip'}), '10.0.0.1')
+            self.assertEqual(client_ip('', {'X-Vercel-Forwarded-For':'2001:db8:1:2::b'}), '2001:db8:1:2::/64')
+            self.assertEqual(client_ip('', {'X-Vercel-Forwarded-For':'::ffff:192.0.2.5'}), '192.0.2.5')
+            self.assertEqual(client_ip('127.0.0.1', {'X-Trace-Client-IP':'203.0.113.4'}), '127.0.0.1')
+        with patch.dict('os.environ', {'TRACE_TRUST_PROXY':'vercel', 'TRACE_ENV':'development'}):
+            self.assertEqual(client_ip('127.0.0.1', {'X-Vercel-Forwarded-For':'203.0.113.9'}), '127.0.0.1')
+        # Off Vercel the header is client-controlled and must be ignored.
+        with patch.dict('os.environ', {'TRACE_TRUST_PROXY':'vercel'}):
+            os.environ.pop('VERCEL', None)
+            self.assertEqual(client_ip('10.0.0.1', {'X-Vercel-Forwarded-For':'203.0.113.9'}), '10.0.0.1')
 
 
 if __name__=='__main__':unittest.main()
