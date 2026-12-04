@@ -27,3 +27,4 @@ xcuserdata/
 .vercel
 .env*
 public/
+graphify-out/
