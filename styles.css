@@ -545,3 +545,44 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .wall-share-empty{padding:22px;background:#fff4df;border:1px dashed #b3956c;border-radius:4px}
 .wall-share-pages{margin-bottom:12px;color:#775238;font-size:12px}
 .wall-share-pages .button{min-height:38px}
+
+/* The TV room keeps its television above a browsable wall of DVD cases. */
+.tv-room-navigation{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:18px 0 24px}
+.tv-browse .discover-search>.field:first-child{flex:1;min-width:160px}
+.tv-browse .discover-search>.field:nth-child(2){flex:0 1 190px}
+.tv-browse .screening-room{padding-bottom:22px!important}
+.tv-browse-grid{margin-top:32px;grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+.tv-browse .movie-card-caption .text-button{font-size:12px;margin-top:8px}
+.tv-browse .screen-program .text-button{display:block;margin-top:12px}
+.toolbar[hidden],.genre-filter[hidden]{display:none}
+@media(max-width:760px){.tv-room-navigation{gap:12px}.tv-room-navigation .text-button{font-size:12px}.tv-browse .discover-search{flex-wrap:wrap}.tv-browse .discover-search>.field:first-child{flex-basis:100%}.tv-browse .discover-search>.field:nth-child(2){flex:1}.tv-browse-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 18px}}
+.starter-collection-action{display:flex;justify-content:flex-end;margin:16px 0 22px}
+.shelf-invitation[hidden]{display:none}
+@media(max-width:760px){.tv-room-navigation{margin:12px 0 16px}}
+
+.empty-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}.recovery-actions{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 16px}
+@media(max-width:760px){.circle-account>.text-button,.review-paper>footer button,.review-elsewhere a,.person-result>.button{min-height:40px;display:inline-flex;align-items:center}}
+/* Out this month: a horizontal strip of dated releases above Discover search. */
+.release-row{margin:0 0 22px}
+.release-row-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:10px}
+.release-row-head h2{margin:0;font-family:var(--serif);font-size:1.35rem;color:var(--ink)}
+.release-row-head p{margin:0;color:var(--muted);font-size:.92rem}
+.release-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(132px,148px);gap:14px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;padding:2px 2px 10px;margin:0 -2px}
+.release-card{scroll-snap-align:start;min-width:0}
+.release-cover{position:relative;display:block;width:100%;aspect-ratio:2/3;padding:0;overflow:hidden;cursor:pointer;background:#6b8164;border:1.5px solid #6b4e33;border-radius:5px;box-shadow:3px 3px 0 #d8bb93}
+.release-cover>.cover-art{width:100%;height:100%;object-fit:cover;display:block}
+.release-cover .cover-fallback{width:100%;height:100%;background:var(--cover-color,#477e7d)}
+.release-when{position:absolute;left:6px;bottom:6px;padding:3px 7px;border-radius:999px;background:var(--terracotta);color:#fffaf0;font:600 .75rem/1.2 var(--sans)}
+.release-when.is-out{background:var(--olive)}
+.release-card h3{margin:8px 0 2px;font:600 .95rem/1.25 var(--serif);color:var(--ink);overflow-wrap:anywhere}
+.release-card p{margin:0;color:var(--muted);font-size:.8rem;line-height:1.3}
+.release-card .text-button{margin-top:4px;min-height:40px}
+@media (max-width:600px){.release-strip{grid-auto-columns:42%}}
+/* Signed-out welcome above the sample shelf, and invite-applied note in signup. */
+.welcome-card{margin:0 0 22px;padding:18px 20px;background:var(--cream);border:1.5px solid #b59b71;border-radius:12px;box-shadow:3px 3px 0 #e2c8a1}
+.welcome-card h2{margin:0 0 4px;font-family:var(--serif);font-size:1.35rem;color:var(--ink)}
+.welcome-card p{margin:0 0 12px;color:var(--muted);max-width:60ch}
+.welcome-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.welcome-actions .text-button{min-height:44px}
+.invite-applied{margin:0 0 12px;color:var(--olive);font-weight:600}
+@media (max-width:600px){.category-tabs button,.view-switch button,.library-status-actions button{min-height:44px}}

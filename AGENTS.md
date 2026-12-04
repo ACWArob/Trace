@@ -89,3 +89,43 @@ Prefer the affected test file over the whole suite.
 - 2026-11-08 — the full recap was too tall for social posts — compose fixed-size cards with room at the story edges and export the preview canvas directly.
 - 2026-11-09 — a flat list of text buttons made recap picks hard to scan — group cover tiles by category and show the pick order in a separate tray.
 - 2026-11-09 — the 3 MB upload limit rejected ordinary phone photos — bound the input and resize locally before saving.
+- 2026-11-09 — broad starter searches saved unrelated books and albums — filter curated results by title and author or artist before writing the public catalog.
+- 2026-11-10 — one request per TV title made catalog growth slow — use bounded TVmaze index pages for bulk TV and keep curated book results out of the live search cache.
+- 2026-11-10 — familiar English spellings missed some international authors — use Open Library’s indexed author names for curated batch searches.
+- 2026-11-10 — public catalog growth left the personal TV shelf at six — verify the visible room and add requested starters through the private library save path with blank dates and ratings.
+- 2026-11-10 — a category switch briefly exposed the previous genre list — reset choices immediately and bind every asynchronous menu update to the current search.
+- 2026-11-10 — provider years mixed editions with original publication and included an impossible date — verify starter years, retain corrections by source ID, and omit explicit zero-vote scores.
+
+- 2026-11-13 — Discover hid bundled titles behind loading and API failures — render matching attributed starters immediately, keep them usable on failure, and never substitute unrelated offline results.
+- 2026-11-13 — a reverse proxy makes every peer look local and photo pages can exhaust small servers — trust only the configured loopback proxy header, cap hosted requests and storage, and page libraries by bytes as well as records.
+- 2026-11-13 — catalog-transfer rules dropped Kitsu anime films — validate provider identity independently of film-versus-series category and retain legitimate movie records.
+- 2026-11-13 — clearing whole dialogs on account changes removed their reusable content containers — clear private content inside the containers and invalidate pending lookups, then reopen a detail in the browser.
+- 2026-11-13 — a restrictive administrator umask can make deployed code unreadable by the service — set public code and private storage permissions explicitly and test installation under umask 077.
+- 2026-11-24 — a web file input can open the native iPhone camera — include a camera purpose string and verify it in the built app’s Info.plist.
+- 2026-11-24 — the Sensitive CRON_SECRET pulls as a bracketed placeholder, so a pulled-env cron call returned 401 — verify the authorized path with `vercel crons run /api/cron/maintenance` and the function logs; auth 429s also carry Retry-After.
+- 2026-11-24 — Letterboxd ZIP and CSV imports carry no artwork, so a fresh hosted shelf showed no covers — backfill missing covers from catalog search with strict ID or title/year matching, adding only the image.
+- 2026-11-24 — Open Library returns original publication years while imports carry edition years, and multiple matches appended duplicates — match books on title plus author surname regardless of year, and merge into the best existing copy instead of appending.
+- 2026-11-24 — a deploy changed shell files without bumping the service worker cache, so installed apps kept old code — the Vercel build stamps CACHE_NAME with a hash of the staged shell.
+- 2026-11-24 — about 10% of Letterboxd titles had no confident catalog cover — fall back to the film page poster through its saved boxd.it link, with strict host checks and a cached, bounded fetch.
+- 2026-11-24 — Wikipedia thumbnails were often stills rather than posters — take covers from each type's dedicated source first (Letterboxd, TVmaze, Kitsu, Open Library), upgrade only auto-picked Wikimedia images, and never replace a photo or a coverChosen cover.
+- 2026-11-25 — the hosted book catalog held only books someone had searched, so browsing felt empty — seed it with widely read Open Library works by subject and language (scripts/seed_books.py), saved through CatalogStore in batched writes.
+- 2026-11-29 — MusicBrainz tag search ranks by tag relevance, not popularity, so broad tags surfaced obscure albums — seed popular albums from ListenBrainz all-time stats (caa_id proves a cover) and use tags only for international styles.
+- 2026-11-30 — on the invite-only server, signed-out visitors could list members and read reviews — social reads require a session unless signup is open; test the signed-out Circle on every release.
+- 2026-11-30 — x64 Node could not load the installed arm64 esbuild binary — check `node -p 'process.arch'` and use arm64 Node for release preparation on this Mac.
+- 2026-11-30 — Xcode in an archived checkout stalled while Git looked up tags in the parent repo — set `GIT_CEILING_DIRECTORIES` to `.trace` for scratch builds nested there.
+
+- 2026-12-03 — the .venv holds x86_64 psycopg wheels, so an arm64 shell failed 30 tests with "no pq wrapper available" — run Python tests as `arch -x86_64 .venv/bin/python` when `uname -m` is arm64.
+
+## graphify
+
+This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+
+When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.
+
+Rules:
+- When graphify-out/graph.json exists, run `graphify query "<question>"` before your first grep, search or source-file read for a codebase question, and put this rule in every subagent prompt that explores code. Read raw files only for lines the graph or an earlier read already located. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. When the answer is under a Markdown heading, `graphify section "<heading>"` prints that section's text, so the .md need not be opened. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
+- Dirty graphify-out/ files are expected after hooks or incremental updates; dirty graph files are not a reason to skip graphify. Only skip graphify if the task is about stale or incorrect graph output, or the user explicitly says not to use it.
+- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
+- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
+- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+- A committed graphify-out/graph.json is rewritten whole on every build, so a large diff to it in a pull request is expected. Do not flag it as churn or suggest skipping the graph rebuild or its hooks.
