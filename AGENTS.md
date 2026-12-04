@@ -114,6 +114,8 @@ Prefer the affected test file over the whole suite.
 - 2026-11-30 — x64 Node could not load the installed arm64 esbuild binary — check `node -p 'process.arch'` and use arm64 Node for release preparation on this Mac.
 - 2026-11-30 — Xcode in an archived checkout stalled while Git looked up tags in the parent repo — set `GIT_CEILING_DIRECTORIES` to `.trace` for scratch builds nested there.
 
+- 2026-12-03 — the .venv holds x86_64 psycopg wheels, so an arm64 shell failed 30 tests with "no pq wrapper available" — run Python tests as `arch -x86_64 .venv/bin/python` when `uname -m` is arm64.
+
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.

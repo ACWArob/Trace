@@ -3,7 +3,9 @@
 #   scripts/test_area.sh <area>    scripts/test_area.sh all    scripts/test_area.sh list
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PY=python3; [ -x .venv/bin/python ] && PY=.venv/bin/python
+PY=(python3); [ -x .venv/bin/python ] && PY=(.venv/bin/python)
+# The venv's psycopg wheels are x86_64; an arm64 shell must run Python under Rosetta.
+if [ "$(uname -m)" = arm64 ] && file .venv/lib/python3*/site-packages/psycopg_binary/pq.*.so 2>/dev/null | grep -q x86_64; then PY=(arch -x86_64 "${PY[@]}"); fi
 
 area_tests() {  # prints "py:<module>" / "node:<file>" entries for an area
   case "$1" in
@@ -31,7 +33,7 @@ case "${1:-}" in
   ''|-h|--help|list) echo "areas: $AREAS all"; exit 0 ;;
   all)
     node --test tests/*.test.mjs
-    exec "$PY" -m unittest discover -s tests -p 'test_*.py' ;;
+    exec "${PY[@]}" -m unittest discover -s tests -p 'test_*.py' ;;
 esac
 
 entries=$(area_tests "$1") || { echo "unknown area: $1 (areas: $AREAS all)" >&2; exit 2; }
@@ -41,5 +43,5 @@ for e in $entries; do
 done
 status=0
 if [ ${#node[@]} -gt 0 ]; then node --test "${node[@]}" || status=1; fi
-if [ ${#py[@]} -gt 0 ]; then "$PY" -m unittest "${py[@]}" || status=1; fi
+if [ ${#py[@]} -gt 0 ]; then "${PY[@]}" -m unittest "${py[@]}" || status=1; fi
 exit $status
